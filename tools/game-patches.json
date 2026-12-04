@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "note": "每条替换必须唯一命中，命中数不符则整批失败",
+  "source": "100b/blk2.js",
+  "applied_at": "tools/prep-assets.mjs byte-exact substring replacement (find -> replace, String.split/join, single pass, order = array order)",
+  "patches": [
+    {
+      "id": "fx-unthrottle",
+      "find": "if(mobileRender&&now-fxLast<30&&!document.hidden){fxRaf=requestAnimationFrame(fxLoop);return;}",
+      "replace": "if(false){fxRaf=requestAnimationFrame(fxLoop);return;}",
+      "expect": 1,
+      "why": "#fx fullscreen particles were re-scheduled but skipped work below 33fps (now-fxLast<30). Hard-disabled so fxLoop runs every frame it is scheduled for; cost is bounded by render-core dpr/areaBudget and the 480 sprite/particle cap."
+    },
+    {
+      "id": "pack-idle-unthrottle",
+      "find": "if(idle&&now-(pack3d.drawn??0)<40){pack3d.raf=requestAnimationFrame(packFrame);return;}",
+      "replace": "if(idle&&now-(pack3d.drawn??0)<(window.__R?window.__R.idleCapMs:40)){pack3d.raf=requestAnimationFrame(packFrame);return;}",
+      "expect": 1,
+      "why": "#pack3d WebGL idle sway was capped at 25fps. Idle cap now comes from __R.idleCapMs, default 0 -> now-drawn < 0 is false -> the pack draws every frame. Set __R.idleCapMs=40 at runtime to restore the old 25fps behaviour."
+    },
+    {
+      "id": "sky-every-frame",
+      "find": "if(++skyFrame%2===0){",
+      "replace": "if(true){",
+      "expect": 1,
+      "why": "#sky starfield drew on every second frame only (30fps ceiling at 60Hz). Condition replaced by a constant true; the body (meteor spawn + drawSky) is unchanged and braces stay balanced."
+    },
+    {
+      "id": "portrait-on-pump",
+      "find": "if(!pxTimer)pxTimer=setInterval(pxTick,110);",
+      "replace": "if(!pxTimer){if(window.__R){pxTimer=1;window.__R.add(function(){window.__R.pxStep(pxTick);},'portrait');}else{pxTimer=setInterval(pxTick,110);}}",
+      "expect": 1,
+      "why": "Portrait pixel canvases were driven by a 110ms setInterval (9fps). Now registered as the 'portrait' subscriber on the single rAF pump; pxTick itself is budgeted by the companion portrait-loop-budget patch, so N visible cards cost N/pxBudget frames each instead of N redraws per frame."
+    },
+    {
+      "id": "portrait-loop-budget",
+      "find": "  for(const [canvas,live] of pxLive){",
+      "replace": "  for(const [canvas,live] of (window.__R?window.__R.pxSlice(pxLive):pxLive)){",
+      "expect": 1,
+      "why": "find original (verbatim, 2-space indent): '  for(const [canvas,live] of pxLive){' -- pxTick redraws every visible portrait canvas in this loop, so calling it per frame would cost 20 canvas repaints/frame on the 20-card gallery page. The loop header now iterates __R.pxSlice(pxLive): a rotating window of __R.pxBudget (default 8) entries per frame, full set when n<=budget. Returned entries are still [canvas,live] pairs, so the destructuring body and the pxLive.delete/pxSeen.unobserve cleanup path are untouched; without __R it falls back to the original full iteration."
+    },
+    {
+      "id": "portrait-clear-on-pump",
+      "find": "clearInterval(pxTimer);pxTimer=0;",
+      "replace": "if(window.__R)window.__R.remove('portrait');pxTimer=0;",
+      "expect": 1,
+      "why": "Inside pxTick, when pxLive empties it killed the interval. With the pump-driven registration there is no interval, so it must detach the 'portrait' subscriber instead, otherwise pxTick keeps running every frame over an empty map."
+    },
+    {
+      "id": "mini-per-frame",
+      "find": "else if(rendered>=(mobileRender?1:2)){more=true;continue;}",
+      "replace": "else if(rendered>=((window.__R&&window.__R.miniPerFrame)||(mobileRender?1:2))){more=true;continue;}",
+      "expect": 1,
+      "why": "Shelf/tray mini pack canvases were painted 1 (mobile) or 2 (desktop) per frame. The per-frame cap is now __R.miniPerFrame (default 4); when __R is missing or the value is 0 it falls back to the original mobileRender?1:2. kickMini() re-entrancy (more=true) is unchanged."
+    },
+    {
+      "id": "dpr-adaptive",
+      "find": "const renderDpr=()=>Math.min(devicePixelRatio||1,mobileRender?1.25:2,Math.sqrt((mobileRender?1100000:3500000)/Math.max(1,innerWidth*innerHeight)));",
+      "replace": "const renderDpr=()=>{const R=window.__R;const cap=R?R.dpr:(mobileRender?1.25:2);const area=R?R.areaBudget:(mobileRender?1100000:3500000);return Math.max(.5,Math.min(devicePixelRatio||1,cap,Math.sqrt(area/Math.max(1,innerWidth*innerHeight))));};",
+      "expect": 1,
+      "why": "Resolution budget: hard 1.25x mobile cap replaced by __R.dpr (starts 1.25, adapts 0.62..min(dpr,2)) and the 1100000px area budget by __R.areaBudget (starts 1600000). A 0.5 floor keeps the canvas valid at extreme zoom. sizeFx() calls renderDpr(), so __R dispatching 'resize' after a dpr step reallocates #fx automatically."
+    },
+    {
+      "id": "sky-dpr-adaptive",
+      "find": "skyDpr=Math.min(window.devicePixelRatio||1,2);",
+      "replace": "skyDpr=Math.max(1,Math.min(window.devicePixelRatio||1,window.__R?window.__R.dpr*1.15:2));",
+      "expect": 1,
+      "why": "sizeSky() pinned the starfield to full device DPR (up to 2x) while every other surface was capped at 1.25, so #sky was the most expensive canvas. It now follows __R.dpr with a 1.15x allowance and a 1.0 floor; sizeSky runs on 'resize', which __R dispatches, so both surfaces rescale together."
+    },
+    {
+      "id": "particle-cap-raise",
+      "find": "const cap=mobileRender?240:600;",
+      "replace": "const cap=(window.__R?480:(mobileRender?240:600));",
+      "expect": 1,
+      "why": "Particle count cap raised 240 -> 480 on the scheduler path (visual density for 120fps), while desktop keeps 600 and a __R-less build keeps the original 240/600 split. Note mobileRender itself is left untouched: it still gates caches, texture sizes and other quality budgets."
+    }
+  ]
+}

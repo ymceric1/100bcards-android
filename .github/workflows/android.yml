@@ -1,0 +1,66 @@
+name: build-apk
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: 检查离线网页资源
+        run: |
+          set -e
+          ls -l app/src/main/assets/index.html
+          SIZE=$(stat -c%s app/src/main/assets/index.html)
+          echo "assets/index.html = $SIZE bytes"
+          if [ "$SIZE" -lt 6000000 ]; then
+            echo "::error::assets/index.html 太小，可能没提交成功"
+            exit 1
+          fi
+          grep -q "native-bridge" app/src/main/assets/index.html
+          ! grep -q "googletagmanager" app/src/main/assets/index.html
+
+      - name: 构建 APK
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: 列出产物
+        run: |
+          find app/build/outputs -name '*.apk' -exec ls -lh {} \;
+
+      - name: 上传 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: 100bcards-apk
+          path: |
+            app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: 打 tag 时自动发 Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: app/build/outputs/apk/release/*.apk
+          generate_release_notes: true

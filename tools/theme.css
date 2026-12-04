@@ -1,0 +1,217 @@
+/* ============================================================
+   theme.css — 100b 桌面卡牌游戏的附加主题 / 布局补丁
+   触发方式：<html class="wide"> 全宽模式；<html class="dark"> 深色模式
+   两者可叠加：<html class="wide dark">
+   不加类时以下规则一条都不命中，完全保持原版 520px 浅色版式（幂等）
+   纯 CSS：无 @import、无外部字体、无外部图片
+   ============================================================ */
+
+/* ---------- 1. 底部安全区 ---------- */
+
+/* Android edge-to-edge：WebView 里 env(safe-area-inset-bottom) 恒为 0，
+   这里收成一个变量，原生注入非 0 值时自动生效，未注入时回落到 0 */
+html{--safe-b:env(safe-area-inset-bottom,0px)}
+
+/* 共享底部栏的底部留白统一走 max(12px, --safe-b)，不再只依赖 env() */
+#sharedDock{padding-bottom:max(12px,var(--safe-b))}
+
+/* 取消 footer 内部再叠一次 env() 造成的双倍留白（原站此处为 max(12px,env(...))） */
+#sharedDock .home-foot{padding-bottom:0}
+
+/* ---------- 2. 全宽模式（html.wide） ---------- */
+
+/* 卡片高度 --ch 原式含 (100vw - 40px)*2：宽屏下该分量会随视口放大，
+   这里把它锚到 680px 内容列，卡片尺寸只由视口高度决定，卡面不会被撑过大 */
+html.wide{--ch:min(calc(100vh - 176px),680px,calc((min(100vw,680px) - 40px) * 2))}
+
+/* 同上，svh 分支独立声明，避免被原站 @supports 中的 :root 版本盖掉 */
+@supports(height:100svh){html.wide{--ch:min(calc(100svh - 176px),680px,calc((min(100vw,680px) - 40px) * 2))}}
+
+/* 解除 .frame 的 520px 上限：取消限宽、两侧改自适应内边距，内容铺满整屏 */
+html.wide .frame{max-width:none;width:100%;padding-left:clamp(16px,4vw,40px);padding-right:clamp(16px,4vw,40px)}
+
+/* 顶栏不跟着拉成通栏，与 680px 内容列同宽居中 */
+html.wide .topbar{width:100%;max-width:680px;margin-left:auto;margin-right:auto}
+
+/* 各视图分区同样夹在 680px 内容列内居中：宽屏只加宽留白，不加宽信息密度 */
+html.wide main>section{width:100%;max-width:680px;margin-left:auto;margin-right:auto}
+
+/* #personCard 的父级再夹一层 680px，配合上面的 --ch 覆写彻底锁住卡面尺寸 */
+html.wide .result,html.wide .card-stage{max-width:680px;margin-left:auto;margin-right:auto}
+
+/* 底部共享栏跟随内容列宽度，宽屏下不再按 420px 缩在中间 */
+html.wide #sharedDock{max-width:680px}
+
+/* 关键：wide 下 body 换回整屏桌面底色（与浅色内容同色系），
+   消除 520px 之外露出的深色渐变带 —— 即用户反馈的“两边黑框” */
+html.wide body{background:radial-gradient(160% 100% at 50% 0%,#ffffff 0%,#f5f4f0 42%,#e3e1da 100%);background-attachment:fixed}
+
+/* ---------- 3. 深色模式变量映射（html.dark） ---------- */
+
+/* 只做变量反转：页面底色 / 正文 / 次要文字 / 按钮底换色；
+   卡面材质变量（--slab、--paper-tex、--edge）不动，实体卡保持浅色 */
+html.dark{
+  --bg:#08070f;          /* 页面最底层，比浅色版更深 */
+  --paper:#141320;       /* 纸色→深底（原站未被引用，保留语义供后续扩展） */
+  --ink:#ece7dc;         /* 正文 / 标题反白 */
+  --muted:#9a93a6;       /* 次要文字 */
+  --bronze:#d9b378;      /* 金/青铜强调 */
+  --ivory:#ece7dc;       /* 反白强调、选中胶囊底 */
+  --dim:#a49db3;         /* 弱化文字，深底上提亮保证可读 */
+  --faint:#ffffff1f;     /* 描边 */
+  --gold:#dcbd84;
+  --gold2:#f6e6bd;
+}
+
+/* ---------- 4. 深色：页面骨架 ---------- */
+
+/* body 换成深色径向底（紫蓝辉光下沉），替代浅色桌面纸感 */
+html.dark body{color:var(--ink);background:radial-gradient(120% 70% at 50% -10%,#1e1d3a 0%,#151428 40%,transparent 72%),radial-gradient(90% 50% at 50% 108%,#241733 0%,transparent 70%),var(--bg);background-attachment:fixed}
+
+/* 桌面网格原本是深色线，深底上不可见，换成低透明度亮线 */
+html.dark body:before{background:linear-gradient(#ffffff0a 1px,transparent 1px) 0 0/100% 36px,linear-gradient(90deg,#ffffff0a 1px,transparent 1px) 0 0/36px 100%}
+
+/* 星空 canvas 在浅色主题被隐藏，深色下恢复显示（保持原星空，不额外提亮） */
+html.dark #sky{display:block;opacity:.72}
+
+/* 光晕只压不提亮：深底会把 aura / rays 反衬得更刺眼 */
+html.dark .aura{filter:blur(18px) brightness(.88)}
+
+/* 同上，射线层只降亮度 */
+html.dark .rays{filter:brightness(.9)}
+
+/* 浅色主题隐藏的 halo / orbit 在深色下继续保持隐藏，不引入新光斑 */
+html.dark .halo,html.dark .orbit{display:none}
+
+/* .frame / section 本身无底色，只需保证文字继承反白 */
+html.dark .frame,html.dark section{color:var(--ivory)}
+
+/* ---------- 5. 深色：顶栏与通用控件 ---------- */
+
+/* 品牌圆标：白底改深底，保持金色描边 */
+html.dark .mark{background:#1b1a2a;border-color:#dcbd8455;color:var(--bronze);box-shadow:0 2px 6px #00000059}
+
+/* 顶栏胶囊按钮（音效 / 索引） */
+html.dark .icon-button,html.dark .index-button{background:#1b1a2a;border-color:#ffffff1f;color:#d9d2e2;box-shadow:0 2px 6px #00000059,inset 0 1px 0 #ffffff0d}
+
+/* 返回键（结果页 / 卡册） */
+html.dark .back{background:#1b1a2a;color:#d9d2e2;box-shadow:0 2px 6px #00000059}
+
+/* “更多 / 加载更多”按钮 */
+html.dark .more{background:#1b1a2a;border-color:#ffffff1f;color:#d9d2e2;box-shadow:0 2px 6px #00000059}
+
+/* 空列表占位框的虚线描边 */
+html.dark .empty{border-color:#ffffff26;color:var(--dim)}
+
+/* 卡册页签容器（白底→深底），选中态走 --ivory 反白胶囊 */
+html.dark .binder-tabs{background:#1b1a2a;border-color:#ffffff1f;box-shadow:0 2px 6px #00000059}
+
+/* 底栏语言 / 关于小按钮：浅色内描边换亮描边 */
+html.dark .lang-button,html.dark .about-button{color:#b9b2c4;box-shadow:inset 0 0 0 1px #ffffff1f}
+
+/* 语言列表项与关于页导航项（浅色块→深色块） */
+html.dark .lang-item{color:var(--ink);background:#ffffff0a;box-shadow:inset 0 0 0 1px #ffffff14}
+
+/* 同上，关于页导航行 */
+html.dark .about-nav{color:var(--ink);background:#ffffff0a;box-shadow:inset 0 0 0 1px #ffffff14}
+
+/* ---------- 6. 深色：卡面与卡册（保持浅色实体卡） ---------- */
+
+/* 卡面内侧文字用的是 --ink，反转后必须按回深墨，否则浅卡纸上出现浅字 */
+html.dark .card-inner{color:#221b25}
+
+/* 卡内“更多词条”按钮同样是浅纸底，文字按回深墨 */
+html.dark .ability-more{color:#221b25}
+
+/* 卡册缩略卡的纸堆边缘压暗，避免深底上出现一圈刺眼白边 */
+html.dark .binder-card{box-shadow:0 2px 0 #cfc8b8,0 3px 0 #8b8574,0 18px 24px -12px #000000cc,inset 0 0 0 1px #ffffff33}
+
+/* 卡册缩略卡正文（名称/副标题）在浅纸块上，恢复深墨 */
+html.dark .binder-open{color:#221b25}
+
+/* ---------- 7. 深色：市集 ---------- */
+
+/* 普通货架托盘：浅卡纸→深色托盘，卡名随 --ink 反白 */
+html.dark #marketGrid .offer{background:linear-gradient(170deg,#1c1b2c,#141320);box-shadow:0 1px 0 #ffffff0d inset,0 0 0 1px #ffffff1a,0 10px 22px -16px #000000}
+
+/* 每日免费位的暖金托盘（保留“特殊位”识别度） */
+html.dark #marketGrid .offer.free{background:linear-gradient(170deg,#2b2314,#1c1810);box-shadow:0 1px 0 #ffffff0d inset,0 0 0 1px #c9a05a3d,0 10px 22px -16px #000000}
+
+/* 深色托盘上的主按钮加一圈内描边，避免与托盘同明度糊在一起 */
+html.dark #marketGrid .offer .claim{box-shadow:inset 0 0 0 1px #ffffff1a,inset 0 1px 0 #ffffff26,0 6px 12px -8px #000000}
+
+/* 已领完的按钮不能再用浅米底，改低透明度白底 + 弱化字 */
+html.dark .offer.taken .claim{background:#ffffff14;color:var(--dim);box-shadow:none}
+
+/* 同上，市集三列布局里 taken 的 shelf-normal 分支 */
+html.dark .market-grid .offer.taken.shelf-normal .claim{background:#ffffff10;color:var(--dim)}
+
+/* ---------- 8. 深色：奖杯 ---------- */
+
+/* 奖杯行：浅卡纸→深色行 */
+html.dark .trophy-row{background:linear-gradient(180deg,#1c1b2c,#141320);box-shadow:inset 0 0 0 1px #ffffff14,0 10px 18px -16px #000000}
+
+/* 可领取行原本自带深紫渐变，深色下补回同款层次，避免被上面的通用规则吃掉 */
+html.dark .trophy-row.ready{background:linear-gradient(170deg,#352b52,#1a142c);box-shadow:inset 0 0 0 1px #e6c27a80,0 14px 22px -14px #000000}
+
+/* 奖杯数字与已完成目标文字的金棕色改成亮青铜，深底上才读得出 */
+html.dark .trophy-count b,html.dark .trophy-row.done .t-goal{color:var(--bronze)}
+
+/* ---------- 9. 深色：弹窗 ---------- */
+
+/* 弹窗面板：白色渐变→深色玻璃，描边与内高光同步压暗 */
+html.dark dialog{color:var(--ink);background:linear-gradient(180deg,#1e1d2e,#141320);border-color:#ffffff1f;box-shadow:0 30px 70px #000b,inset 0 1px 0 #ffffff14}
+
+/* 弹窗正文（#4a4050）在深底上要提亮 */
+html.dark .dialog-body{color:#b9b2c4}
+
+/* 弹窗正文里的强调字：金棕→青铜 */
+html.dark .dialog-body b{color:var(--bronze)}
+
+/* 分享/礼物说明、概率副标题等次要文字统一走 --muted */
+html.dark .dialog-body .share-note,html.dark .dialog-body .share-sub,html.dark .dialog-body .odds-sub{color:var(--muted)}
+
+/* 分享码文字走反白（原为 --ink，这里显式声明便于调试） */
+html.dark .share-code{color:var(--ink)}
+
+/* 礼物错误提示的暗红在深底上偏闷，换成亮一档的珊瑚红 */
+html.dark .gift-message{color:#f08a80}
+
+/* 分享按钮是浅纸底，深色下换深底 + 亮字 */
+html.dark .share-button{background:#1b1a2a;color:var(--ink);box-shadow:0 0 0 1px #ffffff1f,0 6px 12px -8px #000000}
+
+/* 礼包码输入框 / 文本域：白底→深底，边框与占位符同步 */
+html.dark .gift-input{background:#15141f;border-color:#ffffff26;color:var(--ink)}
+
+/* 输入框占位符在深底上要够灰 */
+html.dark .gift-input::placeholder{color:#7f7889}
+
+/* 概率表行底（浅灰 4%）→亮灰 4%，深底上才看得出分组 */
+html.dark .odds-row{background:#ffffff0a}
+
+/* 品阶面板：白底 + 品阶辉光，深色下换深底 + 同色低强度辉光 */
+html.dark .rank-panel{background:radial-gradient(120% 140% at 0% 0%,color-mix(in srgb,var(--glow) 22%,#1b1a2a),transparent 62%),#1b1a2a}
+
+/* ---------- 10. 深色：其它浅底小件 ---------- */
+
+/* 结果页进度小标签（浅米底 + 深字） */
+html.dark .result-progress{background:#1b1a2a;border-color:#ffffff26;color:#cfc8b0}
+
+/* 等级条未点亮的格子（深墨 9%）→ 亮白 10% */
+html.dark .level-bar i{background:#ffffff1a;box-shadow:inset 0 1px 1px #00000040}
+
+/* 等级问号按钮：深棕描边在深底上偏暗，改亮青铜 */
+html.dark .level-info{color:var(--bronze);box-shadow:inset 0 0 0 1.2px #d9b378}
+
+/* 标语、概率说明等弱化文字显式走 --dim，避免继承到卡面墨色 */
+html.dark .tagline,html.dark .odds-note{color:var(--dim)}
+
+/* ---------- 11. 深色：升级面板 ---------- */
+
+/* 升级面板本来就是深底，深色下只微调底渐变与内高光，保持与更暗页面的层次 */
+html.dark .lu-panel{background:radial-gradient(120% 60% at 50% 0,#4a3780 0,#261d3e 46%,#151022 100%);box-shadow:inset 0 0 0 1px #e6c27a8c,inset 0 1px 0 1px #ffffff24,0 30px 60px -20px #000000}
+
+/* ---------- 12. 深色 + 全宽 ---------- */
+
+/* 两模式叠加时整屏底色换成深色桌面渐变，两侧不再露出浅色纸面 */
+html.dark.wide body{background:radial-gradient(160% 100% at 50% 0%,#1d1c30 0%,#131222 45%,#0a0912 100%);background-attachment:fixed}

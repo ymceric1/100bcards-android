@@ -1,0 +1,374 @@
+/* perf-120.css — 把整站动效压到合成器路径（transform / opacity），120Hz 单帧预算 8.3 毫秒
+ * 三档时长：90 毫秒=按压与跟手（≈11 帧，手指未抬起已到位）；120 毫秒=遮罩/闪光纯 alpha；150 毫秒=页面切换与弹窗入场（≈18 帧）。
+ * 缓动：交互统一 cubic-bezier(.22,.75,.24,1)，跟手类 linear；其余曲线后段在 120Hz 下只是补帧。
+ * 原则：只允许 transform / opacity 插值；filter、backdrop-filter、box-shadow、width/left、background-position 全部出局。
+ * 无限装饰动画一律删除而不是改时长——改时长只降频率，每帧成本一分不减。
+ * 有意保留的例外：卡面 sway 与卡包 float 是纯 transform 的待机循环，不产生 paint，成本只是一层矩阵更新。
+ * canvas 按 CSS 框 × DPR 栅格化：120Hz 机常见 DPR≥3，像素量是布局尺寸的 9 倍，所以 canvas 只做静态隔离，
+ * 绝不在祖先上挂滤镜或尺寸动画；image-rendering 统一 auto 会柔化 3 倍放大的像素画，这是本轮取舍。
+ * 全部规则带 html.perf 前缀：关掉高帧率模式整份失效、原样式回归；@keyframes 按规范不带前缀。
+ */
+
+/* ============ 关键帧（只被作用域内的 animation 引用） ============ */
+
+/* 页面入场：首帧就有 opacity .55（不是从 0 起来），所以没有"空白帧"；位移 6px 只动 transform。 */
+@keyframes perf-view-in{
+  from{opacity:.55;transform:translate3d(0,6px,0)}
+  to{opacity:1;transform:translate3d(0,0,0)}
+}
+
+/* 弹窗入场：4px 上浮 + 98%→100% 缩放，不碰圆角与内阴影，面板边缘不会逐帧重新栅格化。 */
+@keyframes perf-pop-in{
+  from{opacity:.6;transform:translate3d(0,4px,0) scale(.98)}
+  to{opacity:1;transform:translate3d(0,0,0) scale(1)}
+}
+
+/* 纯 alpha 淡入：给遮罩/闪光用，零位移 = 零重排。 */
+@keyframes perf-fade-in{from{opacity:0}to{opacity:1}}
+
+/* 待机摆动：替代原版 sway（原版动 --mx，喂给卡面 background-position，每帧重绘整张卡）。 */
+@keyframes perf-sway{
+  0%,42%,100%{transform:rotateX(0deg) rotateY(0deg)}
+  58%{transform:rotateX(2deg) rotateY(-8deg)}
+  80%{transform:rotateX(-1.5deg) rotateY(8deg)}
+}
+
+/* 节拍：150 毫秒一次性 scale+opacity；原版 0.45 秒会与下一拍叠成两层常驻合成。 */
+@keyframes perf-beat{
+  0%{opacity:.9;transform:scale(.94)}
+  100%{opacity:0;transform:scale(1.06)}
+}
+
+/* 开包飞出：只动 transform/opacity，150 毫秒收完（原版 0.5 秒且带 110px 位移长尾）。 */
+@keyframes perf-pack-out{
+  0%{opacity:1;transform:translate3d(0,0,0) scale(1)}
+  100%{opacity:0;transform:translate3d(0,40px,0) scale(.86)}
+}
+
+/* ============ 1. 骨架与 5 个 section 的切换 ============ */
+
+/* 每个 section 自成 layout+paint 边界：切 tab 只重算进入的那一块，另外 4 个不参与布局。 */
+html.perf #frame>main>section{contain:content}
+
+/* 入场用 animation 而非 transition：播完浏览器自动回收合成层，不需要常驻 will-change。
+   !important 压的是 html.tab-layout #frame>main>section:not(#homeView){animation:none}（id+结构级选择器）。 */
+html.perf #frame>main>section:not([hidden]){animation:perf-view-in 150ms cubic-bezier(.22,.75,.24,1) backwards !important}
+
+/* 兜住 section{animation:view-in .45s var(--ease) both} 的时长：0.45 秒在 120Hz 上是 54 帧，压到 150 毫秒。 */
+html.perf #frame>main>section{animation-duration:150ms}
+
+/* 兜住同一条规则里的 fill-mode:both：改成 backwards，播完回落到基样式，不留填充层。 */
+html.perf #frame>main>section{animation-fill-mode:backwards}
+
+/* 离场 section 靠 [hidden] 立即消失、不参与动画：省掉"新旧两页同帧合成"的双倍图层。
+   !important 同样压 html.tab-layout ...:not(#homeView){animation:none} 的 id 级权重。 */
+html.perf #frame>main>section[hidden]{animation:none !important}
+
+/* ============ 2. 滚动链：main 是唯一滚动体 ============ */
+
+/* 只保留 overscroll 行为。
+   不用 contain:paint + will-change:scroll-position：在 Android WebView 上，
+   滚动容器被提层后新图块就绪前会先绘制空白，表现为滚动时整块闪白。 */
+html.perf #frame>main{overscroll-behavior:contain}
+
+/* #frame 只做布局/样式隔离、不加 paint：否则 3D 舞台与光晕溢出会被裁掉。 */
+html.perf #frame{contain:layout style}
+
+/* 底部 dock 独立成边界：切页时省掉 4 个图标连带重绘。 */
+html.perf #sharedDock{contain:layout style}
+
+/* ============ 3. 长列表 ============ */
+
+/* 容器只做 layout/style 隔离。不用 contain:paint —— 裁切边界在快速滚动时会
+   露出未绘制的空白条；也不用 content-visibility:auto —— 子项进出视口时
+   先空白后补绘，正是「滚动时卡片闪一下」的来源。 */
+html.perf #binderList,html.perf #trophyList,html.perf #marketGrid{contain:layout style}
+
+/* 单卡/单格做 style 边界：悬停与按压只重算自己，不回溯整张列表。 */
+html.perf .binder-card,html.perf .trophy-row,html.perf .offer{contain:layout style}
+
+/* 压 .binder-card{tile-in .5s both; delay 按序号 0.035 秒递增}：20 张卡错峰到 0.665 秒且 both 留层；
+   改成 120 毫秒一次性、延迟归零，整页同一帧落位。 */
+html.perf .binder-card{animation:perf-view-in 120ms cubic-bezier(.22,.75,.24,1) backwards;animation-delay:0ms}
+
+/* 压 .offer{offer-in .55s calc(--i*.05s) both} 与 .trophy-row{offer-in .45s calc(--i*.03s) both}：同上，错峰归零。 */
+html.perf .offer,html.perf .trophy-row{animation:perf-view-in 120ms cubic-bezier(.22,.75,.24,1) backwards;animation-delay:0ms}
+
+/* ============ 4. 卡包 3D 与拖拽跟手 ============ */
+
+/* #pack3d 常驻独立合成层并锁背面：省掉每帧重新分层与背面剔除；paint 隔离让撕口光斑不外溢重绘。
+   !important 压的是 #pack3d{filter:drop-shadow(0 20px 22px #000b)}（id 级选择器，权重高于 .pack3d）。 */
+/* 原站给 #pack3d 挂了 filter:drop-shadow，WebGL 画布每帧重绘都要重新做一次卷积（全站最贵的一笔）。
+   这里只去掉滤镜并锁背面。不加 transform 提层、不加 contain:paint ——
+   WebGL surface 被 paint containment 包住时，部分驱动会先输出黑帧；提层则在层重建时输出空白。 */
+html.perf #pack3d{filter:none !important;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+
+/* 松手回弹只过渡 transform（90 毫秒）：尺寸/位置属性不参与插值 = 零 layout。 */
+html.perf #packWrap{transition:transform 90ms cubic-bezier(.22,.75,.24,1)}
+
+/* 拖拽跟手期禁止一切过渡：任何 transition 都会让手指与卡包错开至少一帧，手感直接发飘。
+   !important 压的是上面这条 html.perf #packWrap{transition:transform 90ms}（id 级），class 级状态类压不过它。 */
+html.perf .pack-wrap.gripped,html.perf .pack-wrap.gripped #pack3d,html.perf .pouch.dragging{transition:none !important}
+
+/* will-change 只在抓取/撕开期间挂上，抬手即卸层，避免常驻占显存。 */
+html.perf .pack-wrap.gripped #pack3d,html.perf .pack-wrap.torn #pack3d{will-change:transform}
+
+/* 包底阴影原为 14px 半径的 CSS 模糊，随缩放逐帧重新卷积（撕包期最贵一笔）；换无模糊实心椭圆并降透明度。 */
+html.perf .pack-shadow{filter:none;box-shadow:none;opacity:.26}
+
+/* 撕口光斑 .mouth:after 是 10px 模糊 + screen 混合，每帧重新混合一次；去模糊、退掉混合模式。 */
+html.perf .mouth:after{filter:none;mix-blend-mode:normal;opacity:.5}
+
+/* 压 .stage.opening #pack3d{animation:pack-out .5s ...both}：0.5 秒收到 150 毫秒，且只动 transform/opacity。 */
+html.perf .stage.opening #pack3d{animation:perf-pack-out 150ms cubic-bezier(.5,0,.9,.4) backwards}
+
+/* 飞行卡包/宝箱逐帧改 transform，身上的滤镜与投影会跟着重新栅格化；运动中本来也看不出阴影。 */
+html.perf .pack-flyer,html.perf .chest-flight,html.perf .chest-halo{filter:none;box-shadow:none}
+
+/* 飞行体是短命元素：只在飞的几百毫秒升层，落地随元素移除一起回收。 */
+html.perf .pack-flyer,html.perf .chest-flight{will-change:transform,opacity}
+
+/* ============ 5. 翻卡：#personCard 的 3D 变换链 ============ */
+
+/* 锁背面剔除：翻转中途不再栅格化看不见的那一面（3D 上下文由 .card 的 perspective 提供）。 */
+html.perf #personCard,html.perf .card-body,html.perf .card-inner,html.perf .card-back{backface-visibility:hidden;-webkit-backface-visibility:hidden}
+
+/* 翻转链的过渡只留 transform/opacity：滤镜与投影不进插值列表，翻到一半不会有阴影重算。 */
+html.perf .card,html.perf #personCard,html.perf .card-body{transition-property:transform,opacity}
+
+/* 压 .card.rest{transition:transform .45s var(--ease),--mx .45s}：--mx 喂 background-position，
+   插值 = 每帧重绘整张卡；只留 transform 并收进 150 毫秒档。 */
+html.perf .card.rest{transition:transform 150ms cubic-bezier(.22,.75,.24,1);--mx:130%}
+
+/* 待机摆动换成只动 transform 的同款曲线：卡面渐变里的 --mx 不再变化，像素零重绘（纯合成循环，故保留原时长）。 */
+html.perf .card-body{animation:perf-sway 9s ease-in-out infinite}
+
+/* 指哪转哪：原 0.08 秒→90 毫秒线性；will-change 只在 .tilting 期存在。 */
+html.perf .card.tilting .card-body{transition:transform 90ms linear;will-change:transform}
+
+/* 拖拽滑卡零过渡 + 仅动作期升层：跟手期任何过渡都是延迟。 */
+html.perf #personCard.swiping{transition:none;will-change:transform}
+
+/* 压 #personCard.swipe-reset{transition:transform .18s ...}：id 级声明，这里用 id 级选择器压回 150 毫秒档。 */
+html.perf #personCard.swipe-reset{transition:transform 150ms cubic-bezier(.22,.75,.24,1)}
+
+/* 抽卡翻牌是本轮唯一的演出级动画：reveal 是纯 transform 的 rotateY 链，压到 150 毫秒会变成瞬移，
+   故保留 1.05 秒；这里只摘掉尾随的 9 秒 sway 循环并改 backwards，播完不留填充层。 */
+/* 浮动卡包的入场保留原演出节奏；卡面本体的动画统一交给 5.4 节接管。 */
+
+/* 压 .card.reveal{animation:fade .22s ease-out backwards}：外壳只做 120 毫秒透明度过渡。 */
+html.perf .card.reveal{animation-duration:120ms}
+
+/* ============ 5.4 卡面待机摆动：换成不动 --mx 的版本（闪烁根因） ============ */
+
+/* 原版 @keyframes sway 同时动 transform 与 --mx：
+     @keyframes sway{0%,42%,100%{transform:...;--mx:130%}58%{...;--mx:80%}80%{...;--mx:5%}}
+   --mx 喂给 .card-inner:after 的 background-position（横向流光），而自定义属性无法交给合成器，
+   于是整张卡每帧重算样式并重绘 —— 在 3 倍屏上就是卡片持续抖动的根源。
+   perf-sway 只动 transform，纯合成。
+
+   ⚠ 关键：N 级卡走的是 .reveal-0（pop-in + sway），此前没被覆盖，
+   所以 N 卡从翻卡第一帧起就在跑 sway；其它稀有度走 .reveal，被覆盖后
+   动画一结束又会回落到基础 .card-body{animation:sway}。两头漏，所以三档都要显式接管。 */
+html.perf .card .card-body{animation:perf-sway 9s ease-in-out infinite}
+/* 五种稀有度的入场变体都要显式接管：入场动画保留原节奏（纯 transform，可合成），
+   只把尾随的 sway 换成 perf-sway。不写全的话，没被覆盖的那一档会整张卡每帧重绘。 */
+html.perf .card.reveal .card-body{animation:reveal 1050ms cubic-bezier(.2,.75,.2,1) backwards,perf-sway 9s 1050ms ease-in-out infinite}
+html.perf .card.reveal-0 .card-body{animation:rise-in 600ms cubic-bezier(.22,.8,.24,1) backwards,perf-sway 9s 600ms ease-in-out infinite}
+html.perf .card.reveal-1 .card-body{animation:soft-flip 1150ms cubic-bezier(.25,.8,.25,1) backwards,perf-sway 9s 1150ms ease-in-out infinite}
+html.perf .card.reveal-2 .card-body{animation:float-spin 1500ms cubic-bezier(.2,.75,.2,1) backwards,perf-sway 9s 1500ms ease-in-out infinite}
+html.perf .card.reveal-3 .card-body{animation:bloom-spin 1800ms cubic-bezier(.16,.8,.2,1) backwards,perf-sway 9s 1800ms ease-in-out infinite}
+html.perf .card.reveal-4 .card-body{animation:ur-arrive 1100ms cubic-bezier(.16,.8,.2,1) backwards,perf-sway 9s 1100ms ease-in-out infinite}
+
+
+
+/* ============ 5.5 卡面本体：干掉两个隐形大户 ============ */
+
+/* .card-inner:before 是整张卡面的纸纹：两层 1px 周期的 repeating-linear-gradient 再叠 mix-blend-mode:multiply。
+   multiply 会把卡面（含下方每帧重绘的人像 canvas）拉进独立混合组，每次 canvas 更新都要对整卡面积重新混合；
+   3 倍屏上这个 1px 网纹还会摩尔纹抖动，看起来就像卡在闪。纹样本身只有 3.5% 黑，退回 normal 几乎无视觉差。 */
+html.perf .card-inner:before{mix-blend-mode:normal}
+
+/* .ur-rays i 是 220vmax 的 repeating-conic-gradient + mask，被 animation:ray-spin 26 秒无限旋转，
+   且带 will-change:transform —— 即使 .ur-rays 的 opacity 是 0，这一层也一直在合成。
+   常态关掉，只在 UR 演出（.ur-rays.go）的几秒里打开。 */
+html.perf .ur-rays i{animation:none;will-change:auto}
+html.perf .ur-rays.go i{animation:ray-spin 26s linear infinite;will-change:transform}
+
+
+/* ============ 6. 卡堆：不改几何，只收时长 ============ */
+
+/* 这里原来给 .card-stack 加了 transform-style:preserve-3d + contain:layout，
+   并给 .stack-sheet 加了 0.6px 的 translateZ 分层「防 z-fighting」。
+   实测反而制造了闪烁：N 级卡重复数最多、卡堆层数最多，亚像素级的 Z 间距在
+   Chrome 的深度排序里本来就不稳定，层数一多就来回翻转 —— 也就是看到的闪。
+   现在完全交回原站的二维堆叠（DOM 顺序即层序），只保留时长收敛。 */
+html.perf .card-stack{transform-style:flat}
+
+/* 抽卡时 20 层同时位移：压 .stack-sheet{transition:transform .22s} 收到 150 毫秒并统一缓动，去掉长尾补帧。 */
+html.perf .stack-sheet{transition:transform 150ms cubic-bezier(.22,.75,.24,1)}
+
+/* 只有推进期（.advancing 的 150 毫秒内）20 层才同时升层，其余时间不占合成层。 */
+html.perf .card-stage.advancing .stack-sheet{will-change:transform}
+
+/* ============ 7. 弹窗：只动 transform/opacity ============ */
+
+/* backdrop-filter 每帧把下方整块内容读回显存重做一次模糊，是弹窗期最贵的一笔：
+   压 dialog::backdrop{backdrop-filter:6px 模糊} 与 .level-dialog{同款}，连 ::backdrop 一起关。 */
+html.perf dialog,html.perf dialog::backdrop,html.perf #levelDialog,html.perf .level-dialog,html.perf .lu-panel{-webkit-backdrop-filter:none;backdrop-filter:none}
+
+/* 压 dialog[open]{animation:sheet .42s var(--ease) both}：0.42 秒+40px 位移收到 150 毫秒，fill 改 backwards。 */
+html.perf dialog[open]{animation:perf-pop-in 150ms cubic-bezier(.22,.75,.24,1) backwards}
+
+/* 压 dialog::backdrop{animation:fade .3s both}：0.3 秒纯 alpha 层收到 120 毫秒。 */
+html.perf dialog::backdrop{animation:perf-fade-in 120ms linear backwards}
+
+/* 压 .level-dialog{transition:opacity .28s}：遮罩是纯 alpha 层，120 毫秒线性足够且无插值尾巴。 */
+html.perf .level-dialog{transition:opacity 120ms linear}
+
+/* 压 .lu-panel{transition:transform .45s var(--ease)}：面板只过渡 transform，圆角与内阴影不参与插值。 */
+html.perf .lu-panel{transition:transform 150ms cubic-bezier(.22,.75,.24,1),opacity 120ms linear}
+
+/* 压 .lu-rays{animation:lu-spin 26s linear infinite}：520px conic+遮罩的大层常驻旋转，静态化。 */
+html.perf .lu-rays{animation:none}
+
+/* 压 .flash.go{animation:flash .7s ease-out both}：全屏闪光只留 120 毫秒的 alpha。 */
+html.perf .flash.go{animation:perf-fade-in 120ms linear backwards}
+
+/* 压 .dim{transition:opacity .45s} 与暗色主题下的 .9 秒版本：全屏压暗层只走 120 毫秒透明度。 */
+html.perf .dim{transition:opacity 120ms linear}
+
+/* ============ 8. 按压与点击反馈 ============ */
+
+/* 干掉点击高亮矩形：省掉每次点击的一次额外绘制（点在 46px 圆角图标上就会画一块）。 */
+html.perf *{-webkit-tap-highlight-color:transparent}
+
+/* 过渡白名单：把游戏里所有挂了 transition 的可点元素统一成 transform+opacity 90 毫秒。
+   压的是 .primary{transition:transform .12s,box-shadow .12s}、.binder-tabs button{background .25s,color .25s}、
+   .binder-open{transform .2s}、.icon-button/.index-button{background .25s,border-color .25s,transform .2s}、
+   .ability-tag{transform .2s}、.tier-filter .rarity{opacity .2s,transform .2s}（全部为 class 级声明）。 */
+html.perf .primary,html.perf .binder-tabs button,html.perf .ability-tag,html.perf .tier-filter .rarity,html.perf .back,html.perf .binder-open,html.perf .icon-button,html.perf .index-button,html.perf .claim,html.perf #pouch,html.perf #againButton{transition:transform 90ms cubic-bezier(.22,.75,.24,1),opacity 90ms linear}
+
+/* 按压走合成层缩放：省掉改 padding/阴影引发的重排与重绘（原 .primary:active 还在动投影）。 */
+html.perf #pouch:active,html.perf #againButton:active,html.perf .claim:active,html.perf .binder-open:active,html.perf .icon-button:active,html.perf .index-button:active,html.perf .primary:active{transform:scale(.96);opacity:.94;box-shadow:none}
+
+/* 其余按钮只用 opacity 反馈：比改背景色/边框色便宜一个数量级。 */
+html.perf button:active{opacity:.9}
+
+/* dock 图标按压位移 90 毫秒，只动 transform。 */
+html.perf .entry:active .entry-icon{transform:translate3d(0,1px,0) scale(.94)}
+
+/* ============ 9. 装饰层降载 ============ */
+
+/* 星空是 JS 逐帧重绘的 canvas：降透明度省掉一层全屏 alpha 混合的填充带宽。 */
+html.perf #sky{opacity:.45}
+
+/* .halo 是带滤镜与 6 秒无限缩放的大圆（每帧重新卷积），静态化并去掉滤镜。 */
+html.perf .halo{animation:none;filter:none;opacity:.7}
+
+/* .orbit i 是 16 秒/23 秒两条无限旋转的 1px 椭圆，光点还带投影；静态化并去掉阴影重复栅格化。 */
+html.perf .orbit i{animation:none}
+html.perf .orbit i:before{box-shadow:none}
+
+/* .pool 三层同心圈带投影+color-mix 无限呼吸；animation:none 后回落 opacity:0，整层不再参与合成。 */
+html.perf .pool i{animation:none;box-shadow:none}
+
+/* .aura 原为 18px 半径的模糊，SSR/UR 还叠 3.6 秒无限缩放；去滤镜静态化，靠径向渐变软边保住光晕。 */
+html.perf .aura{filter:none;animation:none}
+
+/* .rays 的 spin 动的是 --spin（conic 起始角）→ 每帧重画整块光条并重跑遮罩；连 rays-in/rays-keep 一起静态化，
+   并把终态透明度写死，否则 animation:none 会让光条直接透明消失。 */
+html.perf .rays,html.perf #rays{animation:none}
+
+/* SR 光条终态，替代 rays-in 的收尾值。 */
+html.perf .card-stage.SR .rays{opacity:.12}
+
+/* SSR/UR 光条终态，替代 rays-keep 的收尾值。 */
+html.perf .card-stage.SSR .rays,html.perf .card-stage.UR .rays{opacity:.38}
+
+/* 压 .beat-pulse.go{animation:beat-pulse .45s ease-out both}：改 150 毫秒一次性，不与下一拍叠成两层常驻合成。 */
+html.perf .beat-pulse.go{animation:perf-beat 150ms ease-out backwards}
+
+/* UR 幕布的粒子叠了 ur-burst 与 spin（--spin 每帧重画 240vmax 大圆）：只留 150 毫秒的爆发。 */
+html.perf .ur-splash.go i{animation:ur-burst 150ms ease-out backwards}
+
+/* 粒子限流：只让前 8 圈同心波与前 6 颗描边粒参与合成，其余用 opacity 归零（不动 hidden 语义）。 */
+html.perf .ur-splash i:nth-child(n+9),html.perf .ur-splash u:nth-child(n+7){animation:none;opacity:0}
+
+/* 抬走 UR 文字的 holo-slide（无限 background-position）与 2.15 秒长尾，只留 150 毫秒入场。 */
+html.perf .ur-splash.go b{animation:ur-text 150ms cubic-bezier(.22,.75,.24,1) backwards}
+
+/* dock 图标高光扫描是 5.5 秒无限 background-position 动画 = 每帧重绘一个图标；静态化并把底图钉死。 */
+html.perf .entry-icon:after{animation:none;background-position:0 0;opacity:.35}
+
+/* .primary:before 的 sheen 是 4.2 秒无限 background-position：主按钮每帧重绘一次渐变；静态化。 */
+html.perf .primary:before{animation:none;background-position:0 0;opacity:.25}
+
+/* 稀有度 chip 是 3.2 秒（UR 2.6 秒）无限背景位移：每张卡每帧重画一条渐变，20 张卡就是数百次/秒；静态化并钉死底图。 */
+html.perf .rarity,html.perf .ability-tag b{animation:none;background-position:0 0,0 0}
+
+/* 镭射卡叠了 foil-flow（背景位移）、foil-glitter（steps 闪点）、foil-sheen（位移）三层无限动画，
+   前两层逐帧重绘；三层一起静态化，保留镭射底色，省掉 20 张卡 × 3 层的常驻重绘。 */
+html.perf .card.foil .foil-skin,html.perf .card.foil .foil-skin:before,html.perf .card.foil .foil-skin i{animation:none}
+
+/* ============ 10. canvas：不做任何提层/隔离 ============ */
+
+/* 这里刻意「什么都不做」，并把上一轮加过的三条规则全部撤掉，因为它们都会造成闪烁：
+   · contain:strict  → 含 size containment，全屏 fixed canvas 尺寸推导不稳，整屏闪
+   · contain:paint   → 裁切边界在 GPU 争用时露出撕裂边
+   · translateZ(0)   → 把每个 canvas 提成独立合成层：20 张卡 = 20 个额外层，
+                       Android WebView 在层重建时会先输出空白，表现为闪
+   canvas 的重绘压力已经由单帧泵 + 人像分帧控制住，不需要靠提层来省重绘。 */
+
+/* ============ 11. 全局禁令与 120Hz 收口（见文件前部） ============ */
+
+/* ============ 13. 显存承压回收（html.perf-lite） ============ */
+
+/* 由 render-core 在检测到显存压力时挂上（webglcontextlost，或连降 3 档仍压不住）。
+   不是常态样式：只在真机 GPU 回收资源后才介入，退出后自动撤销。
+   这里做的是「关掉所有纯装饰层」，保留玩法与卡面。 */
+
+/* 全屏装饰 canvas 直接不绘制：它们占的是整屏面积的填充带宽。 */
+html.perf-lite #sky,html.perf-lite #fx{display:none !important}
+
+/* 光带 / 心跳脉冲 / UR 射线 / 光晕：全部隐藏，省掉每帧的合成与混合。 */
+html.perf-lite .rays,html.perf-lite .beat-pulse,html.perf-lite .aura,html.perf-lite .halo{display:none !important}
+
+/* 卡面镭射与闪光层在回收期一律静态化。 */
+html.perf-lite .card.foil .foil-skin,html.perf-lite .flash,html.perf-lite .ur-splash{animation:none !important;opacity:0 !important}
+
+/* 页面底色改为纯色：去掉两层 radial-gradient 的整屏重绘。 */
+html.perf-lite body{background:var(--bg) !important}
+
+
+/* 平滑滚动会让每次程序滚动多出一段插值帧；基础注入已用高优先级覆盖，这里补一条保证独立注入时也生效。 */
+html.perf *{scroll-behavior:auto}
+
+/* 兜底缓动：作用域内所有动画默认 cubic-bezier(.22,.75,.24,1)。原版大量 ease-in-out 的后段几乎不动，
+   120Hz 下多出来的帧观感就是"补帧"；换成前快后缓，反馈在前 1/3 就到位。 */
+html.perf *{animation-timing-function:cubic-bezier(.22,.75,.24,1)}
+
+/* 跟手类改线性：线性没有加速段，位移与手指严格同速。 */
+html.perf .pouch,html.perf #pack3d,html.perf #personCard.swiping,html.perf .card.tilting .card-body,html.perf .stack-sheet{animation-timing-function:linear}
+
+/* background-position 过渡禁令：这些元素的底图渐变原本随状态切换插值，每次切换都会画出十几帧中间态。 */
+html.perf .rarity,html.perf .ability-tag b,html.perf .entry-icon:after,html.perf .primary:before,html.perf .ur-splash b,html.perf .card.foil .foil-skin{transition-property:transform,opacity}
+
+/* CSS 模糊禁令覆盖：这些元素身上的模糊原本每帧重新卷积，半径越大越吃填充带宽。 */
+html.perf .halo,html.perf .aura,html.perf .rays,html.perf .pack-shadow,html.perf .mouth:after,html.perf .chest-halo,html.perf .pack-flyer,html.perf .chest-flight,html.perf .pack-fallback{filter:none}
+
+/* 压仍带 both 的动画外壳：统一 backwards，动画结束即回落终态样式，不留常驻填充层。 */
+html.perf .card.reveal,html.perf .offer,html.perf .trophy-row,html.perf .binder-card,html.perf .beat-pulse.go{animation-fill-mode:backwards}
+
+/* ============ 12. will-change：只允许动作期出现 ============ */
+
+/* 这些元素一律不常驻升层。页面级常驻 will-change 会长期占显存，
+   且每次 section 切换/换图都要重新分配合成层 —— 层重建那一帧是空白的，就是闪。
+   这里用 auto 明确覆盖任何来源的常驻提示；动作期的 will-change 由下方状态类按需挂上。 */
+html.perf #stage,html.perf .card,html.perf .card-stage,html.perf #pack3d,html.perf .pack-wrap,html.perf #sky,html.perf #fx{will-change:auto}
+
+/* 系统已要求"减弱动态效果"时把时长收到 1 毫秒；
+   !important 在这里是压过本文件前面的 class 级声明与游戏 id 级 #personCard.swipe-reset / #pack3d 的过渡。 */
+@media (prefers-reduced-motion:reduce){
+  html.perf *{animation-duration:1ms !important;transition-duration:1ms !important}
+}

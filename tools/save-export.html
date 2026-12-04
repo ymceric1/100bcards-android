@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>100bcards 存档搬运工</title>
+<style>
+  :root{
+    --bg:#07070d; --panel:#12121b; --panel2:#181826; --line:#2a2a3d;
+    --ink:#e9e4d8; --dim:#9c96a8; --gold:#e8c476; --gold2:#f7e2b0;
+    --ok:#37d67a; --bad:#ff6b6b;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; padding:20px 16px 64px; background:radial-gradient(120% 80% at 50% 0%,#16121f 0%,var(--bg) 55%);
+    color:var(--ink); font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+    -webkit-text-size-adjust:100%;
+  }
+  .wrap{max-width:760px;margin:0 auto}
+  h1{font-size:20px;margin:0 0 4px;letter-spacing:.02em;color:var(--gold2)}
+  .sub{color:var(--dim);font-size:12.5px;margin:0 0 18px}
+  section{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 14px 16px;margin:0 0 14px}
+  h2{font-size:14px;margin:0 0 10px;color:var(--gold);letter-spacing:.06em}
+  h2 .n{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--gold);color:#241a06;font-size:12px;margin-right:8px;vertical-align:1px}
+  textarea{
+    width:100%;min-height:120px;resize:vertical;padding:10px 12px;border-radius:10px;
+    border:1px solid var(--line);background:var(--panel2);color:var(--ink);font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace;
+  }
+  textarea:focus{outline:none;border-color:var(--gold)}
+  .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  button{
+    appearance:none;border:1px solid var(--gold);background:linear-gradient(180deg,#ffe9a6,#e9c072);color:#241a06;
+    font-weight:700;font-size:13px;padding:9px 14px;border-radius:10px;cursor:pointer;letter-spacing:.02em;
+  }
+  button.ghost{background:transparent;color:var(--gold);border-color:#e6c27a66}
+  button:active{transform:translateY(1px)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  code,pre{font:12px/1.5 ui-monospace,Menlo,Consolas,monospace}
+  pre{
+    margin:0;padding:10px 12px;border-radius:10px;background:#0c0c14;border:1px solid var(--line);
+    white-space:pre-wrap;word-break:break-all;max-height:220px;overflow:auto;color:#cfc8bb;
+  }
+  .hint{color:var(--dim);font-size:12px;margin:8px 0 0}
+  .drop{
+    border:1.5px dashed #3a3a52;border-radius:12px;padding:14px;text-align:center;color:var(--dim);font-size:12.5px;margin-top:10px;
+  }
+  .drop.on{border-color:var(--gold);color:var(--gold2);background:#e8c47610}
+  .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-top:12px}
+  .stat{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+  .stat b{display:block;font-size:16px;color:var(--gold2);font-variant-numeric:tabular-nums}
+  .stat span{font-size:11px;color:var(--dim);letter-spacing:.06em}
+  .msg{margin-top:10px;font-size:12.5px;padding:8px 10px;border-radius:9px;display:none}
+  .msg.show{display:block}
+  .msg.ok{background:#37d67a1a;border:1px solid #37d67a55;color:#9df3c0}
+  .msg.bad{background:#ff6b6b1a;border:1px solid #ff6b6b55;color:#ffb3b3}
+  .tabs{display:flex;gap:8px;margin-bottom:10px}
+  .tabs button{flex:1;background:transparent;color:var(--dim);border-color:var(--line);font-weight:600}
+  .tabs button.on{color:#241a06;background:linear-gradient(180deg,#ffe9a6,#e9c072);border-color:var(--gold)}
+  .bookmarklet{
+    display:inline-flex;align-items:center;gap:8px;text-decoration:none;
+    padding:12px 18px;border-radius:12px;font-weight:800;font-size:14px;letter-spacing:.02em;
+    color:#241a06;background:linear-gradient(180deg,#ffe9a6,#e9c072);
+    border:1px solid var(--gold);box-shadow:0 6px 18px #e8c47633;cursor:grab;
+  }
+  .bookmarklet:active{cursor:grabbing}
+  footer{color:var(--dim);font-size:11.5px;text-align:center;margin-top:20px;line-height:1.8}
+  a{color:var(--gold)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>100bcards 存档搬运工</h1>
+  <p class="sub">把浏览器版（100bcards.com）的存档搬到 Android App，或反向搬回去。全部在本机处理，不联网、不上传。</p>
+
+  <section id="quick">
+    <h2><span class="n">1</span>在浏览器里把存档交出来</h2>
+    <p class="hint">
+      手机浏览器没有控制台，也没有 root，只有三条路。**核心条件只有一个：代码必须在 100bcards.com
+      页面「完全加载完成」之后执行**——页面还在转圈时执行，拿到的是空白文档，
+      会报 <code>Access is denied for this document</code>。
+    </p>
+
+    <p class="hint" style="color:var(--gold2)">
+      <b>① 地址栏执行（最快，先试这个）</b><br>
+      打开 100bcards.com，<b>等页面完全显示出来、地址栏不再转圈</b>，然后：<br>
+      1. 点地址栏，<b>手动敲</b> <code>java</code> 四个字母（浏览器的自动补全会给出 <code>javascript:</code>）<br>
+      2. 长按粘贴下面这段代码（去掉开头的 <code>javascript:</code>）<br>
+      3. 回车
+    </p>
+
+    <p class="hint">
+      <b>② Chrome 远程调试（最稳，需要电脑 + 数据线，仍然不需要 root）</b><br>
+      手机装 Chrome → 打开 <code>chrome://inspect</code> 对应的设置：手机「开发者选项」开 USB 调试 →
+      电脑 Chrome 地址栏输入 <code>chrome://inspect</code> → 找到手机上的 100bcards 页面 →
+      点 <b>inspect</b>（会弹一个独立 DevTools 窗口）→ 在它的 <b>Console</b> 里粘贴代码回车。
+      那个 Console 就在正确 origin 下，一定读得到。
+    </p>
+
+    <p class="hint">
+      <b>③ Kiwi Browser / Lemur（安卓，免 root，可装书签脚本）</b><br>
+      换成 Kiwi 打开 100bcards.com，把下面的按钮存成书签，在页面上点一下即可。
+    </p>
+
+    <div class="row" style="align-items:center;gap:12px;margin-top:14px">
+      <a id="bm" class="bookmarklet" href="#" draggable="true">📥 导出 100bcards 存档</a>
+      <button class="ghost" id="btnCopyBm">复制书签代码</button>
+      <button class="ghost" id="btnOpenSite">打开 100bcards.com</button>
+    </div>
+
+    <pre id="bmCode" style="margin-top:12px"></pre>
+
+    <p class="hint">
+      桌面浏览器：把上面的金色按钮直接拖到书签栏（<code>Ctrl/Cmd+Shift+B</code> 显示书签栏），
+      在 100bcards.com 上点一下即可。
+    </p>
+    <p class="hint">
+      <b>如果仍然提示 Access is denied：</b>说明这个浏览器的这个页面禁止脚本读本地存储
+      （国产浏览器常见）。直接走 ② 或 ③，别再折腾地址栏了。
+    </p>
+  </section>
+
+  <section>
+    <h2><span class="n">2</span>代码（复制用）</h2>
+    <p class="hint">上面三条路用的是同一段代码；<b>不要在页面加载过程中执行</b>。</p>
+    <pre id="grabCode"></pre>
+    <div class="row">
+      <button id="btnCopyGrab">复制这段代码</button>
+    </div>
+    <p class="hint">有 root 的话另有一条路：直接抓取浏览器磁盘上的 localStorage 数据库，完全不用执行 JS。</p>
+  </section>
+
+  <section>
+    <h2><span class="n">3</span>把存档贴进来</h2>
+    <textarea id="input" placeholder="粘贴任意一种：&#10;· 备份 JSON（本工具或 App 导出的 {app,save} 包装）&#10;· 裸存档（以 {&quot;keys&quot;: 开头的那串）&#10;· base64"></textarea>
+    <div class="drop" id="drop">把 .json / .txt 文件拖到这里，或点此选择文件<input type="file" id="file" accept=".json,.txt,application/json,text/plain" hidden></div>
+    <div class="row">
+      <button id="btnParse">解析并预览</button>
+      <button class="ghost" id="btnClear">清空</button>
+    </div>
+    <div class="msg" id="msg"></div>
+    <div class="stats" id="stats"></div>
+  </section>
+
+  <section>
+    <h2><span class="n">3</span>导出 / 复原</h2>
+    <div class="tabs">
+      <button class="on" data-tab="toApp">给 App 用</button>
+      <button data-tab="toWeb">给浏览器用</button>
+    </div>
+
+    <div id="paneApp">
+      <p class="hint">下载这份 JSON，在 App 里「设置 → 导入存档 → 从文件选择…」选中它即可。</p>
+      <div class="row">
+        <button id="btnDownload" disabled>下载 App 备份 JSON</button>
+        <button class="ghost" id="btnCopyApp" disabled>复制 JSON</button>
+      </div>
+    </div>
+
+    <div id="paneWeb" hidden>
+      <p class="hint">在 <b>100bcards.com</b> 的 Console 里粘贴下面这条并回车，然后刷新页面。</p>
+      <pre id="webCode">（先解析存档）</pre>
+      <div class="row">
+        <button id="btnCopyWeb" disabled>复制复原命令</button>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    存档键：<code>human-archive-pixel-2</code> · 数据全部留在你的设备上<br>
+    本工具与 100bcards.com 官方无关，仅做本地格式转换。
+  </footer>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var SAVE_KEY = "human-archive-pixel-2";
+
+  var $ = function (id) { return document.getElementById(id); };
+  var input = $("input"), msg = $("msg"), stats = $("stats");
+  var current = null; // 解析后的裸存档字符串
+
+  /* ---------- 第 1 步：控制台／地址栏用的一行代码 ---------- */
+  // 关键：必须在页面【完全加载】之后执行，且执行环境就是 100bcards.com 自己的文档，
+  // 否则会拿到 about:blank 的 opaque 文档，localStorage 会抛 SecurityError。
+  var grab =
+    "(function(){try{" +
+    "if(location.protocol!=='https:'&&location.protocol!=='http:'){alert('请在 100bcards.com 页面上执行');return}" +
+    "if(document.readyState!=='complete'){alert('页面还在加载，等它显示完再执行');return}" +
+    "if(location.host.indexOf('100bcards')<0){alert('当前页面不是 100bcards.com（'+location.host+'）');return}" +
+    "var k='" + SAVE_KEY + "',raw;" +
+    "try{raw=localStorage.getItem(k)}catch(e){alert('浏览器拒绝访问本地存储（'+e.name+'）。请改用 Chrome 远程调试或 Kiwi 书签');return}" +
+    "if(!raw){alert('这个页面下没有存档');return}" +
+    "var p=JSON.stringify({app:'1-in-100-billion',format:1,exportedAt:new Date().toISOString()," +
+    "device:(navigator.userAgent||'').slice(0,120),save:raw});" +
+    "var a=document.createElement('a');" +
+    "a.href='data:application/json;charset=utf-8,'+encodeURIComponent(p);" +
+    "a.download='100bcards-save-'+new Date().toISOString().slice(0,16).replace(/[:T]/g,'')+'.json';" +
+    "document.body.appendChild(a);a.click();a.remove();" +
+    "if(navigator.clipboard){navigator.clipboard.writeText(p);}" +
+    "console.log('已导出 '+((raw.length/1024)|0)+' KB');" +
+    "}catch(e){alert('导出失败：'+e.message)}})();";
+  $("grabCode").textContent = grab;
+
+  /* ---------- 一键导出的书签 ---------- */
+  // 浏览器同源策略：任何页面都读不到 100bcards.com 的 localStorage，
+  // 所以"点一下就导出"的代码必须跑在那个站点自己的页面上 —— 书签就是最轻的载体。
+  var BM =
+    "javascript:(function(){try{" +
+    "if(location.protocol!=='https:'&&location.protocol!=='http:'){alert('请在 100bcards.com 页面上执行');return}" +
+    "if(document.readyState!=='complete'){alert('页面还在加载，等它显示完再点');return}" +
+    "if(location.host.indexOf('100bcards')<0){alert('当前页面不是 100bcards.com（'+location.host+'）');return}" +
+    "var k='human-archive-pixel-2',raw;" +
+    "try{raw=localStorage.getItem(k)}catch(e){alert('浏览器拒绝访问本地存储（'+e.name+'）。请改用 Chrome 远程调试或 Kiwi 书签');return}" +
+    "if(!raw){alert('这个页面下没有存档');return}" +
+    "var d=new Date(),z=function(n){return(n<10?'0':'')+n}," +
+    "name='100bcards-save-'+d.getFullYear()+z(d.getMonth()+1)+z(d.getDate())+'-'+z(d.getHours())+z(d.getMinutes())+'.json'," +
+    "p=JSON.stringify({app:'1-in-100-billion',format:1,exportedAt:d.toISOString()," +
+    "device:(navigator.userAgent||'').slice(0,120),save:raw})," +
+    "a=document.createElement('a');" +
+    "a.href='data:application/json;charset=utf-8,'+encodeURIComponent(p);" +
+    "a.download=name;document.body.appendChild(a);a.click();" +
+    "setTimeout(function(){a.remove()},3000);" +
+    "try{navigator.clipboard.writeText(p)}catch(e){}" +
+    "alert('已导出 '+name+String.fromCharCode(10)+Math.round(raw.length/1024)+' KB')" +
+    "}catch(e){alert('导出失败：'+e.message)}})();";
+
+  (function setupBookmarklet() {
+    var a = $("bm");
+    if (!a) return;
+    a.setAttribute("href", BM);          // 拖到书签栏时保存的就是这段
+    a.setAttribute("draggable", "true");
+    $("bmCode").textContent = BM;
+    a.addEventListener("click", function (e) {
+      e.preventDefault();                // 在本页点它没意义，只提示拖拽
+      toast("把这个按钮拖到书签栏；装好后去 100bcards.com 点它就会下载存档。", true);
+    });
+    $("btnCopyBm").addEventListener("click", function () { copy(BM, this); });
+    $("btnOpenSite").addEventListener("click", function () {
+      window.open("https://100bcards.com/", "_blank", "noopener");
+    });
+  })();
+
+  /* ---------- 工具函数 ---------- */
+  function toast(text, ok) {
+    msg.textContent = text;
+    msg.className = "msg show " + (ok ? "ok" : "bad");
+  }
+  function clearMsg() { msg.className = "msg"; }
+
+  function copy(text, btn) {
+    var done = function (ok) {
+      var old = btn.textContent;
+      btn.textContent = ok ? "已复制" : "复制失败";
+      setTimeout(function () { btn.textContent = old; }, 1200);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { done(true); }, function () { fallback(); });
+    } else { fallback(); }
+    function fallback() {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.cssText = "position:fixed;top:-1000px;opacity:0";
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      ta.remove();
+      done(ok);
+    }
+  }
+
+  /* 把任意输入解析成裸存档字符串 */
+  function parseSave(text) {
+    var t = (text || "").trim();
+    if (!t) return null;
+    // 1) 包装 JSON
+    try {
+      var o = JSON.parse(t);
+      if (o && typeof o === "object" && typeof o.save === "string") t = o.save;
+      else if (o && typeof o === "object" && o.keys !== undefined) return JSON.stringify(o);
+    } catch (e) { /* 不是 JSON，继续尝试 base64 */ }
+    // 2) base64
+    if (!/^\s*\{/.test(t)) {
+      try { t = decodeURIComponent(escape(atob(t.trim()))); } catch (e2) { /* ignore */ }
+    }
+    // 3) 裸存档
+    try {
+      var s = JSON.parse(t);
+      if (s && typeof s === "object" && s.keys !== undefined) return JSON.stringify(s);
+    } catch (e3) { /* ignore */ }
+    return null;
+  }
+
+  function humanCount(n) {
+    n = Number(n) || 0;
+    return n.toLocaleString("zh-CN");
+  }
+
+  function renderStats(raw) {
+    var s = null;
+    try { s = JSON.parse(raw); } catch (e) { s = null; }
+    stats.innerHTML = "";
+    if (!s) { return; }
+    var packs = 0;
+    if (s.packs && typeof s.packs === "object") {
+      Object.keys(s.packs).forEach(function (k) {
+        var v = Number(s.packs[k]) || 0;
+        if (v > 0) packs += v;
+      });
+    }
+    var items = [
+      ["卡片", humanCount((s.keys || []).length)],
+      ["抽包数", humanCount(s.draws)],
+      ["等级", (s.level && s.level.lv) ? s.level.lv : 1],
+      ["存包数", humanCount(packs)],
+      ["收藏", humanCount((s.favorites || []).length)],
+      ["收到的礼物", humanCount((s.gifted || []).length)],
+      ["市场货架", s.market && s.market.slot ? String(s.market.slot).replace("15m#", "槽位 ") : "无"],
+      ["存档大小", ((raw.length / 1024) | 0) + " KB"]
+    ];
+    items.forEach(function (it) {
+      var d = document.createElement("div");
+      d.className = "stat";
+      var b = document.createElement("b"); b.textContent = it[1];
+      var sp = document.createElement("span"); sp.textContent = it[0];
+      d.appendChild(b); d.appendChild(sp);
+      stats.appendChild(d);
+    });
+  }
+
+  function payloadOf(raw) {
+    return JSON.stringify({
+      app: "1-in-100-billion",
+      format: 1,
+      exportedAt: new Date().toISOString(),
+      device: (navigator.userAgent || "").slice(0, 120),
+      save: raw
+    }, null, 2);
+  }
+
+  function stamp() {
+    var d = new Date();
+    function p(n) { return (n < 10 ? "0" : "") + n; }
+    return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + "-" + p(d.getHours()) + p(d.getMinutes());
+  }
+
+  /* ---------- 解析 ---------- */
+  function doParse() {
+    clearMsg();
+    var raw = parseSave(input.value);
+    if (!raw) {
+      current = null;
+      stats.innerHTML = "";
+      $("btnDownload").disabled = true;
+      $("btnCopyApp").disabled = true;
+      $("btnCopyWeb").disabled = true;
+      $("webCode").textContent = "（先解析存档）";
+      toast("没认出这是存档。确认复制的是 human-archive-pixel-2 的完整值（以 {\"keys\": 开头），或者本工具/App 导出的 JSON。", false);
+      return;
+    }
+    current = raw;
+    renderStats(raw);
+    $("btnDownload").disabled = false;
+    $("btnCopyApp").disabled = false;
+    $("btnCopyWeb").disabled = false;
+    $("webCode").textContent =
+      "localStorage.setItem('" + SAVE_KEY + "', " + JSON.stringify(raw) + "); location.reload();";
+    toast("解析成功：存档有效，可以导出或复原。", true);
+  }
+
+  /* ---------- 事件 ---------- */
+  $("btnParse").addEventListener("click", doParse);
+  $("btnClear").addEventListener("click", function () {
+    input.value = "";
+    current = null;
+    stats.innerHTML = "";
+    clearMsg();
+    $("btnDownload").disabled = true;
+    $("btnCopyApp").disabled = true;
+    $("btnCopyWeb").disabled = true;
+    $("webCode").textContent = "（先解析存档）";
+  });
+
+  $("btnCopyGrab").addEventListener("click", function () { copy(grab, this); });
+
+  $("btnDownload").addEventListener("click", function () {
+    if (!current) return;
+    var name = "100bcards-save-" + stamp() + ".json";
+    var blob = new Blob([payloadOf(current)], { type: "application/json;charset=utf-8" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    toast("已下载 " + name + "，去 App 里「设置 → 导入存档」选中它。", true);
+  });
+
+  $("btnCopyApp").addEventListener("click", function () {
+    if (!current) return;
+    copy(payloadOf(current), this);
+  });
+
+  $("btnCopyWeb").addEventListener("click", function () {
+    if (!current) return;
+    copy($("webCode").textContent, this);
+  });
+
+  // 标签切换
+  Array.prototype.forEach.call(document.querySelectorAll(".tabs button"), function (b) {
+    b.addEventListener("click", function () {
+      Array.prototype.forEach.call(document.querySelectorAll(".tabs button"), function (x) { x.classList.remove("on"); });
+      b.classList.add("on");
+      var toApp = b.dataset.tab === "toApp";
+      $("paneApp").hidden = !toApp;
+      $("paneWeb").hidden = toApp;
+    });
+  });
+
+  // 拖放 / 选择文件
+  var drop = $("drop"), file = $("file");
+  drop.addEventListener("click", function () { file.click(); });
+  file.addEventListener("change", function () {
+    var f = file.files && file.files[0];
+    if (!f) return;
+    readFile(f);
+  });
+  ["dragenter", "dragover"].forEach(function (t) {
+    drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.add("on"); });
+  });
+  ["dragleave", "drop"].forEach(function (t) {
+    drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.remove("on"); });
+  });
+  drop.addEventListener("drop", function (e) {
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) readFile(f);
+  });
+  function readFile(f) {
+    var fr = new FileReader();
+    fr.onload = function () {
+      input.value = String(fr.result);
+      doParse();
+    };
+    fr.readAsText(f);
+  }
+
+  // 粘贴即解析
+  input.addEventListener("paste", function () {
+    setTimeout(doParse, 30);
+  });
+})();
+</script>
+</body>
+</html>

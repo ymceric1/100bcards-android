@@ -2,7 +2,7 @@
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE) [![version](https://img.shields.io/badge/version-1.0.0-informational)](#)
 
-一个完全离线的 Android 单页应用容器：把整站资源打进 APK，用本地服务器承载，WebView 渲染。运行时不联网。
+离线 Android 单页应用容器：WebView 渲染。运行时无需联网。
 
 ## 功能
 
